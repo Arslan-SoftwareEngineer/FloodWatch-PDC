@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloodWatch</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1d6fb5"/><path d="M4 19c3-4 5-4 8 0s5 4 8 0 5-4 8 0v8H4z" fill="#fff" opacity=".95"/><path d="M4 13c3-4 5-4 8 0s5 4 8 0 5-4 8 0" fill="none" stroke="#bcdcf5" stroke-width="2"/></svg>
+    <h1>FloodWatch</h1>
+  </div>
+  <div class="sub">Flood forecast and village early warning, built on OpenMP, MPI and CUDA</div>
+  <span class="badge live" id="b-live" style="display:none">RUNNING</span>
+  <span class="badge" id="b-cpu">CPU</span>
+  <span class="badge" id="b-gpu">GPU</span>
+  <span class="badge" id="b-mpi">MPI</span>
+</header>
+
+<main>
+  <aside>
+    <div class="panel">
+      <h2>New forecast</h2>
+      <label for="preset">Scenario</label>
+      <select id="preset"></select>
+
+      <label>Storm</label>
+      <div class="chips" id="storms">
+        <span class="chip" data-r="0.5" data-i="0.6">Light</span>
+        <span class="chip on" data-r="1" data-i="1">Design storm</span>
+        <span class="chip" data-r="1.5" data-i="1.3">Severe</span>
+        <span class="chip" data-r="2" data-i="1.6">Extreme</span>
+      </div>
+
+      <label for="hours">Storm length <span class="val" id="v-hours"></span></label>
+      <input type="range" id="hours" min="1" max="6" step="1" value="6">
+      <label for="rain">Rainfall <span class="val" id="v-rain"></span></label>
+      <input type="range" id="rain" min="0" max="2" step="0.1" value="1">
+      <label for="inflow">River inflow <span class="val" id="v-inflow"></span></label>
+      <input type="range" id="inflow" min="0" max="2" step="0.1" value="1">
+      <div class="stormchart"><svg id="stormsvg" viewBox="0 0 300 96"></svg></div>
+      <div class="hint">Bars: average rain over the 8 gauges (mm/h). Line: river inflow (m³/s).</div>
+
+      <label>Processor</label>
+      <div class="seg" id="seg-backend">
+        <button data-v="cpu" class="on">CPU</button>
+        <button data-v="gpu">GPU</button>
+      </div>
+      <div class="row2">
+        <div><label for="ranks">MPI ranks</label><select id="ranks"></select></div>
+        <div><label for="threads">OpenMP threads</label><select id="threads"></select></div>
+      </div>
+      <svg class="decomp" id="decomp" viewBox="0 0 300 92"></svg>
+      <div class="hint" id="decomp-note"></div>
+
+      <button class="btn" id="run">Run forecast</button>
+      <button class="btn ghost" id="cancel" style="display:none">Cancel run</button>
+      <div class="progress" id="prog"><i></i></div>
+      <div class="status" id="status"></div>
+
+      <hr>
+      <label for="saved">Open a finished run</label>
+      <select id="saved"></select>
+      <button class="btn ghost" id="loadsaved">Open</button>
+    </div>
+  </aside>
+
+  <section class="panel">
+    <div class="tabs" id="tabs">
+      <button data-t="map" class="on">Map</button>
+      <button data-t="vill">Villages</button>
+      <button data-t="lab">Speed Lab</button>
+      <button data-t="hist">History</button>
+      <button data-t="run">This run</button>
+      <button data-t="bench">Benchmarks</button>
+      <button data-t="how">How it works</button>
+    </div>
+
+    <!-- MAP -->
+    <div class="tab on" id="t-map">
+      <div class="empty" id="map-empty">Run a forecast, or open a finished one, to see the flood map.</div>
+      <div id="map-body" style="display:none">
+        <div id="cardsbox">
+          <div class="cards" id="cards"></div>
+          <div class="banner" id="banner" style="display:none"></div>
+        </div>
+        <div class="viewbar">
+          <div class="seg" id="seg-view">
+            <button data-v="depth" class="on">Maximum depth</button>
+            <button data-v="arrival">Arrival time</button>
+            <button data-v="snap">Over time</button>
+          </div>
+          <div class="snapctl" id="snapctl">
+            <button class="play" id="play" title="Play">&#9654;</button>
+            <input type="range" id="snap" min="0" max="0" value="0"><span id="snaplab"></span>
+          </div>
+        </div>
+        <div class="mapgrid">
+          <div>
+            <div class="mapwrap inspect" id="mapwrap">
+              <img id="mapimg" alt="flood map" draggable="false">
+              <div class="livebadge" id="livebadge">LIVE</div>
+              <div class="probe" id="probe"></div>
+              <div class="tip" id="tip"></div>
+            </div>
+            <div class="legend" id="legend"></div>
+            <div class="toolrow">
+              <div class="seg" id="seg-tool" style="width:auto">
+                <button data-v="inspect" class="on">Inspect a spot</button>
+                <button data-v="add">Add a village</button>
+              </div>
+              <label class="toggle"><input type="checkbox" id="chk-vill" checked> Villages</label>
+              <label class="toggle"><input type="checkbox" id="chk-gauge"> Rain gauges</label>
+              <span style="flex:1"></span>
+              <button class="btn ghost small" id="exp-png">Save map image</button>
+              <button class="btn ghost small" id="exp-csv">Download villages (CSV)</button>
+            </div>
+          </div>
+          <div class="side">
+            <div class="box">
+              <h4>Depth at a spot</h4>
+              <div class="chart" id="probe-chart"><div class="mini">Click anywhere on the map to see how deep the water gets there over time.</div></div>
+              <div class="mini" id="probe-info"></div>
+            </div>
+            <div class="box">
+              <h4>My villages</h4>
+              <div class="mini" id="places-hint">Switch to "Add a village", then click the map. Each place is scored with the same rule the solver uses.</div>
+              <table class="plist" id="plist"><tbody></tbody></table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VILLAGES -->
+    <div class="tab" id="t-vill">
+      <div class="empty" id="vill-empty">No results yet.</div>
+      <div id="vill-body" style="display:none">
+        <p class="note" style="margin-top:0">Risk uses the largest depth in a 3 x 3 block of cells around each village: NONE under 0.10 m, LOW 0.10 to 0.50 m, MEDIUM 0.50 to 1.50 m, HIGH 1.50 m or more. The warning time is when the depth first reaches 10 cm.</p>
+        <h3 style="margin-top:6px">Warning time</h3>
+        <div class="chart" id="timeline"></div>
+        <h3>All villages</h3>
+        <table id="vtable"><thead><tr>
+          <th data-k="name">Village</th><th data-k="risk">Risk</th><th class="num" data-k="depth">Max depth (m)</th><th class="num" data-k="arrival">Warning time (min)</th>
+        </tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+
+    <!-- SPEED LAB -->
+    <div class="tab" id="t-lab">
+      <p class="note" style="margin-top:0">Runs the same forecast with different amounts of parallelism, one after another, and charts the speed-up. This is the OpenMP, MPI and GPU comparison from the project, done live.</p>
+      <div class="row2">
+        <div><label for="lab-preset" style="margin-top:0">Scenario</label><select id="lab-preset"></select></div>
+        <div class="row2">
+          <div><label for="lab-hours" style="margin-top:0">Simulated hours</label><select id="lab-hours"><option>0.5</option><option selected>1</option><option>2</option></select></div>
+          <div><label for="lab-rep" style="margin-top:0">Repeats</label><select id="lab-rep"><option selected>1</option><option>2</option><option>3</option></select></div>
+        </div>
+      </div>
+      <div class="hint" id="lab-hint"></div>
+      <label>Setups to compare</label>
+      <div class="checks" id="lab-checks"></div>
+      <button class="btn small" id="lab-run">Run experiment</button>
+      <button class="btn small danger" id="lab-cancel" style="display:none">Stop</button>
+      <span class="note" id="lab-status" style="margin-left:10px"></span>
+      <div id="lab-out" style="margin-top:16px"></div>
+    </div>
+
+    <!-- HISTORY -->
+    <div class="tab" id="t-hist">
+      <div class="empty" id="hist-empty">Runs you make here are kept, so you can compare them.</div>
+      <div id="hist-body" style="display:none">
+        <p class="note" style="margin-top:0">Tick two runs to compare them. Runs on the same scenario also get a difference map.</p>
+        <table id="htable"><thead><tr><th></th><th>Time</th><th>Scenario</th><th>Setup</th><th class="num">Storm</th><th class="num">Wall (s)</th><th class="num">Highest (m)</th><th>Villages H / M / L</th><th></th></tr></thead><tbody></tbody></table>
+        <div id="cmp"></div>
+      </div>
+    </div>
+
+    <!-- THIS RUN -->
+    <div class="tab" id="t-run">
+      <div class="empty" id="run-empty">No run yet.</div>
+      <div id="run-body" style="display:none">
+        <div class="cards" id="runcards"></div>
+        <div id="splitbox"></div>
+        <label>What the GUI ran</label>
+        <pre class="cmd" id="cmdline"></pre>
+        <label>Solver output</label>
+        <pre class="log" id="log"></pre>
+      </div>
+    </div>
+
+    <!-- BENCHMARKS -->
+    <div class="tab" id="t-bench">
+      <p class="note" style="margin-top:0" id="bench-note"></p>
+      <div class="bars" id="bars"></div>
+      <div id="bench-table"></div>
+      <h3>OpenMP scaling</h3>
+      <img class="imgfull" src="/results/openmp_scaling.png" alt="OpenMP scaling chart" onerror="this.style.display='none'">
+    </div>
+
+    <!-- HOW IT WORKS -->
+    <div class="tab" id="t-how">
+      <h3 style="margin-top:0">What happens when you press Run</h3>
+      <div class="flow">
+        <div class="n"><b>Browser</b>this page: controls, maps, charts</div><div class="a">&rarr;</div>
+        <div class="n"><b>Python server</b>gui/server.py writes the scaled rain and inflow files and builds the command</div><div class="a">&rarr;</div>
+        <div class="n"><b>mpirun -np R</b>starts R copies of the solver (MPI ranks)</div><div class="a">&rarr;</div>
+        <div class="n"><b>floodwatch_cpu / _gpu</b>OpenMP threads or CUDA threads do the maths</div>
+      </div>
+      <table class="map2">
+        <tr><td>MPI ranks</td><td>the <code>-np</code> value of mpirun. Each rank owns a strip of rows of the grid.</td></tr>
+        <tr><td>OpenMP threads</td><td>the <code>OMP_NUM_THREADS</code> variable. Threads split the loops inside one rank.</td></tr>
+        <tr><td>GPU</td><td>runs <code>floodwatch_gpu</code> instead of <code>floodwatch_cpu</code>. One CUDA thread per grid cell.</td></tr>
+        <tr><td>Rainfall, inflow</td><td>multipliers applied to copies of the rain and hydrograph files.</td></tr>
+      </table>
+      <h3>The solver, step by step</h3>
+      <ol class="steps">
+        <li><b>Terrain and weather in.</b> A height grid of the valley, rain gauge readings, a river inflow and 30 village positions are read from files.</li>
+        <li><b>Rain is spread over the grid.</b> Each cell gets a rain rate from the gauges (inverse distance weighting). This loop runs with OpenMP threads.</li>
+        <li><b>The grid is cut into strips (MPI).</b> Each rank owns some rows. Before every step, neighbours swap their edge rows (halo rows) so the cells at a border can see the water next door.</li>
+        <li><b>One time step.</b> Every rank finds its fastest wave, the ranks agree on the smallest safe step with MPI_Allreduce, then each cell updates its depth and flow from its four neighbours. On the GPU, one thread handles one cell.</li>
+        <li><b>Repeat until the storm ends.</b> A 6 hour storm on the 1024 x 1024 grid takes about 11,800 steps.</li>
+        <li><b>Villages are scored.</b> The deepest water near each village and the first time it reaches 10 cm give the risk class and the warning time.</li>
+      </ol>
+      <p class="note">The CPU and GPU programs share one numerical core, so they solve identical equations. That is why their results agree to a fraction of a millimetre.</p>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+floodwatch_cpu
+floodwatch_gpu
+*.o
+results/
+data/
+bench.csv
+bench.png
